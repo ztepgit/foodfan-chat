@@ -28,6 +28,7 @@
     "@nestjs/websockets": "^11.2.8",
     "dotenv": "^18.0.9",
     "drizzle-orm": "^0.45.4",
+    "jose": "^6.2.16",
     "jsonwebtoken": "^9.0.3",
     "postgres": "^4.1.0",
     "reflect-metadata": "^0.2.2",
