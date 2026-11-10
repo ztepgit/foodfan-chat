@@ -1,4 +1,9 @@
-import { Injectable, ForbiddenException } from '@nestjs/common';
+import {
+  Injectable,
+  ForbiddenException,
+  NotFoundException,
+  BadRequestException,
+} from '@nestjs/common';
 import { db } from '../db';
 import { chatRooms, chatRoomMembers, users, messages } from '../db/schema';
 import { eq, and, ne, inArray, sql, desc } from 'drizzle-orm';
@@ -67,25 +72,41 @@ export class ChatService {
   }
 
   // 3. ดึงประวัติข้อความในห้อง DM
+  // โหลดประวัติข้อความ
   async getMessages(roomId: string, userId: string) {
-    // ตรวจสอบว่าผู้ใช้เป็นสมาชิกของห้องหรือไม่
-    const [membership] = await db
-      .select({ id: chatRoomMembers.id })
-      .from(chatRoomMembers)
-      .where(
+    // 3.1 ตรวจสอบห้องและสมาชิก
+    const [roomInfo] = await db
+      .select({
+        roomType: chatRooms.type,
+        isMember: chatRoomMembers.id,
+      })
+      .from(chatRooms)
+      .leftJoin(
+        chatRoomMembers,
         and(
-          eq(chatRoomMembers.roomId, roomId),
+          eq(chatRoomMembers.roomId, chatRooms.id),
           eq(chatRoomMembers.userId, userId),
         ),
       )
+      .where(eq(chatRooms.id, roomId))
       .limit(1);
 
-    if (!membership) {
+    if (!roomInfo) {
+      throw new NotFoundException('Room not found');
+    }
+
+    if (roomInfo.roomType !== 'private') {
+      throw new BadRequestException(
+        'This endpoint is only for private DM rooms',
+      );
+    }
+
+    if (!roomInfo.isMember) {
       throw new ForbiddenException('You are not a member of this room');
     }
 
-    // ดึงข้อความล่าสุด 50 รายการ
-    const result = await db
+    // 3.2 ดึงข้อความล่าสุด 50 รายการ
+    const history = await db
       .select({
         id: messages.id,
         content: messages.content,
@@ -94,10 +115,10 @@ export class ChatService {
       })
       .from(messages)
       .where(eq(messages.roomId, roomId))
-      .orderBy(desc(messages.createdAt))
+      .orderBy(desc(messages.createdAt), desc(messages.id))
       .limit(50);
 
-    // เรียงข้อความจากเก่าไปใหม่
-    return result.reverse();
+    // 3.3 เรียงจากเก่าไปใหม่
+    return history.reverse();
   }
 }
