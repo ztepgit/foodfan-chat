@@ -22,7 +22,7 @@ function isTokenAuth(auth: unknown): auth is { token: string } {
     return false;
   }
 
-  return typeof auth.token === 'string';
+  return typeof (auth as Record<string, unknown>).token === 'string';
 }
 
 @WebSocketGateway({
