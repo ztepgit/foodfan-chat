@@ -1,4 +1,3 @@
-//src/chat/chat.controller.ts
 import {
   Controller,
   Get,
@@ -16,7 +15,7 @@ import { verifySupabaseToken } from '../auth/jwt.utils';
 export class ChatController {
   constructor(private readonly chatService: ChatService) {}
 
-  private getUserIdFromRequest(req: Request): string {
+  private async getUserIdFromRequest(req: Request): Promise<string> {
     const authHeader = req.headers.authorization;
 
     if (!authHeader || !authHeader.startsWith('Bearer ')) {
@@ -26,7 +25,7 @@ export class ChatController {
     const token = authHeader.split(' ')[1];
 
     try {
-      const user = verifySupabaseToken(token);
+      const user = await verifySupabaseToken(token);
       return user.sub;
     } catch {
       throw new UnauthorizedException('Invalid token');
@@ -36,7 +35,7 @@ export class ChatController {
   // ดึงรายชื่อ Users
   @Get('users')
   async getUsers(@Req() req: Request) {
-    const userId = this.getUserIdFromRequest(req);
+    const userId = await this.getUserIdFromRequest(req);
 
     return this.chatService.getUsersForSidebar(userId);
   }
@@ -47,15 +46,15 @@ export class ChatController {
     @Req() req: Request,
     @Param('targetUserId') targetUserId: string,
   ) {
-    const userId = this.getUserIdFromRequest(req);
+    const userId = await this.getUserIdFromRequest(req);
 
     return this.chatService.getOrCreateDmRoom(userId, targetUserId);
   }
 
   // โหลดประวัติข้อความ
   @Get('messages/:roomId')
-  getMessages(@Req() req: Request, @Param('roomId') roomId: string) {
-    const userId = this.getUserIdFromRequest(req);
+  async getMessages(@Req() req: Request, @Param('roomId') roomId: string) {
+    const userId = await this.getUserIdFromRequest(req);
 
     return this.chatService.getMessages(roomId, userId);
   }
