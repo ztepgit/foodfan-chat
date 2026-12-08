@@ -14,7 +14,7 @@ import { createRemoteJWKSet, decodeProtectedHeader, jwtVerify } from 'jose';
 import type { JWTPayload } from 'jose';
 // 🌟 นำเข้า db และ schema สำหรับบันทึกข้อความและเช็คห้อง
 import { db } from '../db';
-import { chatRoomMembers, messages } from '../db/schema';
+import { chatRooms, chatRoomMembers, messages, users } from '../db/schema';
 import { eq, and } from 'drizzle-orm';
 
 interface AuthenticatedUser {
@@ -91,6 +91,9 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
       const user: AuthenticatedUser = { ...payload, sub };
       this.connectedUsers.set(client.id, user);
 
+      // เข้า Personal Room ด้วย User ID จาก JWT ที่ Verify แล้วเท่านั้น (รองรับหลาย Tab / อุปกรณ์)
+      await client.join(`user:${user.sub}`);
+
       console.log(`🟢 Client connected: ${client.id} (User ID: ${user.sub})`);
     } catch (error: unknown) {
       const errorMessage =
@@ -126,6 +129,9 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
   ) {
     const user = this.connectedUsers.get(client.id);
     if (!user) return { error: 'Unauthorized' };
+    if (typeof roomId !== 'string' || !roomId.trim()) {
+      return { error: 'Bad Request' };
+    }
 
     try {
       // ตรวจสอบว่าเป็นสมาชิกของห้องจริง
@@ -142,12 +148,23 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
       if (memberInfo.length === 0) return { error: 'Forbidden' };
 
-      client.join(roomId);
+      await client.join(roomId);
       return { success: true, roomId };
     } catch (error: unknown) {
       console.error('Failed to join room:', error);
       return { error: 'Internal server error' };
     }
+  }
+
+  @SubscribeMessage('leave_room')
+  async handleLeaveRoom(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() roomId: string,
+  ) {
+    if (typeof roomId === 'string' && roomId.trim()) {
+      await client.leave(roomId);
+    }
+    return { success: true };
   }
 
   // 🌟 เพิ่ม Event: ส่งข้อความ
@@ -158,23 +175,33 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
   ) {
     const user = this.connectedUsers.get(client.id);
     if (!user) return { error: 'Unauthorized' };
-    if (!payload.roomId || !payload.content?.trim())
+    if (!payload?.roomId || !payload?.content?.trim())
       return { error: 'Bad Request' };
 
     try {
-      // 1. ตรวจสอบสิทธิ์ (Security)
-      const memberInfo = await db
-        .select()
-        .from(chatRoomMembers)
-        .where(
-          and(
-            eq(chatRoomMembers.roomId, payload.roomId),
-            eq(chatRoomMembers.userId, user.sub),
-          ),
-        )
+      // 1. ตรวจสอบประเภทห้องและสมาชิกทั้งหมดจาก Database (Security)
+      const [room] = await db
+        .select({
+          id: chatRooms.id,
+          type: chatRooms.type,
+        })
+        .from(chatRooms)
+        .where(eq(chatRooms.id, payload.roomId))
         .limit(1);
 
-      if (memberInfo.length === 0) return { error: 'Forbidden' };
+      if (!room) return { error: 'Not Found' };
+
+      const members = await db
+        .select({
+          userId: chatRoomMembers.userId,
+          senderName: users.name,
+        })
+        .from(chatRoomMembers)
+        .innerJoin(users, eq(chatRoomMembers.userId, users.id))
+        .where(eq(chatRoomMembers.roomId, payload.roomId));
+
+      const senderMember = members.find((m) => m.userId === user.sub);
+      if (!senderMember) return { error: 'Forbidden' };
 
       // 2. บันทึกลง Drizzle (Database) ก่อน Broadcast
       const [newMessage] = await db
@@ -186,8 +213,25 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
         })
         .returning();
 
-      // 3. Broadcast เฉพาะสมาชิกในห้อง
+      // 3. Broadcast เฉพาะสมาชิกที่ Join ห้อง DM อยู่ตามเดิม
       this.server.to(payload.roomId).emit('new_message', newMessage);
+
+      // 4. หากเป็นห้อง Private (DM) ส่ง Incoming Notification เข้า Personal Room ของผู้รับ
+      if (room.type === 'private') {
+        const receivers = members.filter((m) => m.userId !== user.sub);
+
+        for (const receiver of receivers) {
+          this.server.to(`user:${receiver.userId}`).emit('incoming_message', {
+            id: newMessage.id,
+            roomId: newMessage.roomId,
+            senderId: user.sub,
+            senderName: senderMember.senderName,
+            receiverId: receiver.userId,
+            content: newMessage.content,
+            createdAt: newMessage.createdAt,
+          });
+        }
+      }
 
       return { success: true };
     } catch (error) {
