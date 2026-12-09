@@ -19,6 +19,7 @@ import {
   gt,
   or,
 } from 'drizzle-orm';
+import { ChatGateway } from './chat.gateway';
 
 export interface ConversationItem {
   roomId: string;
@@ -32,6 +33,8 @@ export interface ConversationItem {
 
 @Injectable()
 export class ChatService {
+  constructor(private readonly chatGateway: ChatGateway) {}
+
   // 1. ดึงรายชื่อ Users ทั้งหมด (ยกเว้นตัวเอง) เพื่อแสดงเมนูซ้าย
   async getUsersForSidebar(currentUserId: string) {
     const allUsers = await db
@@ -139,15 +142,40 @@ export class ChatService {
     }
 
     // 3.2 อัปเดตเวลาอ่านล่าสุดของผู้ใช้ในห้องนี้
-    await db
+    const [updatedMember] = await db
       .update(chatRoomMembers)
-      .set({ lastReadAt: new Date() })
+      .set({ lastReadAt: sql`now()` })
+
       .where(
         and(
           eq(chatRoomMembers.roomId, roomId),
           eq(chatRoomMembers.userId, userId),
         ),
-      );
+      )
+      .returning({ lastReadAt: chatRoomMembers.lastReadAt });
+
+    // ดึงข้อมูลสมาชิกอีกฝ่ายเพื่อส่ง lastReadAt กลับไปแสดงสถานะอ่านแล้ว และแจ้งเตือนแบบ Real-time
+    const [partnerMember] = await db
+      .select({
+        userId: chatRoomMembers.userId,
+        lastReadAt: chatRoomMembers.lastReadAt,
+      })
+      .from(chatRoomMembers)
+      .where(
+        and(
+          eq(chatRoomMembers.roomId, roomId),
+          ne(chatRoomMembers.userId, userId),
+        ),
+      )
+      .limit(1);
+
+    if (partnerMember?.userId && updatedMember?.lastReadAt) {
+      this.chatGateway.emitRoomRead(partnerMember.userId, {
+        roomId,
+        readerId: userId,
+        lastReadAt: updatedMember.lastReadAt.toISOString(),
+      });
+    }
 
     // 3.3 ดึงข้อความล่าสุด 50 รายการ
     const history = await db
@@ -162,8 +190,13 @@ export class ChatService {
       .orderBy(desc(messages.createdAt), desc(messages.id))
       .limit(50);
 
-    // 3.4 เรียงจากเก่าไปใหม่
-    return history.reverse();
+    // 3.4 เรียงจากเก่าไปใหม่ พร้อมเวลาอ่านล่าสุดของคู่สนทนา
+    return {
+      messages: history.reverse(),
+      partnerLastReadAt: partnerMember?.lastReadAt
+        ? partnerMember.lastReadAt.toISOString()
+        : null,
+    };
   }
 
   // 4. อัปเดตเวลาอ่านล่าสุดของสมาชิกในห้อง DM
@@ -198,21 +231,44 @@ export class ChatService {
       throw new ForbiddenException('You are not a member of this room');
     }
 
-    const readAt = new Date();
-    await db
+    const [updatedMember] = await db
       .update(chatRoomMembers)
-      .set({ lastReadAt: readAt })
+      .set({ lastReadAt: sql`now()` })
       .where(
         and(
           eq(chatRoomMembers.roomId, roomId),
           eq(chatRoomMembers.userId, userId),
         ),
-      );
+      )
+      .returning({ lastReadAt: chatRoomMembers.lastReadAt });
+
+    const readAtIso = updatedMember?.lastReadAt
+      ? updatedMember.lastReadAt.toISOString()
+      : new Date().toISOString();
+
+    const [partnerMember] = await db
+      .select({ userId: chatRoomMembers.userId })
+      .from(chatRoomMembers)
+      .where(
+        and(
+          eq(chatRoomMembers.roomId, roomId),
+          ne(chatRoomMembers.userId, userId),
+        ),
+      )
+      .limit(1);
+
+    if (partnerMember?.userId) {
+      this.chatGateway.emitRoomRead(partnerMember.userId, {
+        roomId,
+        readerId: userId,
+        lastReadAt: readAtIso,
+      });
+    }
 
     return {
       success: true,
       roomId,
-      lastReadAt: readAt.toISOString(),
+      lastReadAt: readAtIso,
     };
   }
 

@@ -249,4 +249,12 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
       return { error: 'Failed to send' };
     }
   }
+
+  emitRoomRead(
+    recipientUserId: string,
+    payload: { roomId: string; readerId: string; lastReadAt: string },
+  ) {
+    if (!this.server) return;
+    this.server.to(`user:${recipientUserId}`).emit('room_read', payload);
+  }
 }
