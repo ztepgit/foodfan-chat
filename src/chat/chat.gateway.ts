@@ -221,6 +221,16 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
         const receivers = members.filter((m) => m.userId !== user.sub);
 
         for (const receiver of receivers) {
+          await db
+            .update(chatRoomMembers)
+            .set({ hiddenAt: null })
+            .where(
+              and(
+                eq(chatRoomMembers.roomId, payload.roomId),
+                eq(chatRoomMembers.userId, receiver.userId),
+              ),
+            );
+
           this.server.to(`user:${receiver.userId}`).emit('incoming_message', {
             id: newMessage.id,
             roomId: newMessage.roomId,

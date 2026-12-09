@@ -68,7 +68,19 @@ export class ChatService {
         );
 
       if (privateRooms.length > 0) {
-        return privateRooms[0]; // เจอห้องเดิม คืนค่ากลับไปเลย
+        const existingRoom = privateRooms[0];
+
+        await db
+          .update(chatRoomMembers)
+          .set({ hiddenAt: null })
+          .where(
+            and(
+              eq(chatRoomMembers.roomId, existingRoom.id),
+              eq(chatRoomMembers.userId, userId1),
+            ),
+          );
+
+        return existingRoom;
       }
     }
 
@@ -218,7 +230,11 @@ export class ChatService {
       .from(chatRoomMembers)
       .innerJoin(chatRooms, eq(chatRoomMembers.roomId, chatRooms.id))
       .where(
-        and(eq(chatRoomMembers.userId, userId), eq(chatRooms.type, 'private')),
+        and(
+          eq(chatRoomMembers.userId, userId),
+          eq(chatRooms.type, 'private'),
+          isNull(chatRoomMembers.hiddenAt),
+        ),
       );
 
     if (myRooms.length === 0) {
@@ -324,5 +340,54 @@ export class ChatService {
     const safeOffset = Math.max(offset || 0, 0);
 
     return conversations.slice(safeOffset, safeOffset + safeLimit);
+  }
+
+  async hideConversation(roomId: string, userId: string) {
+    const [roomInfo] = await db
+      .select({
+        roomType: chatRooms.type,
+        memberId: chatRoomMembers.id,
+      })
+      .from(chatRooms)
+      .leftJoin(
+        chatRoomMembers,
+        and(
+          eq(chatRoomMembers.roomId, chatRooms.id),
+          eq(chatRoomMembers.userId, userId),
+        ),
+      )
+      .where(eq(chatRooms.id, roomId))
+      .limit(1);
+
+    if (!roomInfo) {
+      throw new NotFoundException('Room not found');
+    }
+
+    if (roomInfo.roomType !== 'private') {
+      throw new BadRequestException(
+        'This endpoint is only for private DM rooms',
+      );
+    }
+
+    if (!roomInfo.memberId) {
+      throw new ForbiddenException('You are not a member of this room');
+    }
+
+    const hiddenAt = new Date();
+    await db
+      .update(chatRoomMembers)
+      .set({ hiddenAt })
+      .where(
+        and(
+          eq(chatRoomMembers.roomId, roomId),
+          eq(chatRoomMembers.userId, userId),
+        ),
+      );
+
+    return {
+      success: true,
+      roomId,
+      hiddenAt: hiddenAt.toISOString(),
+    };
   }
 }

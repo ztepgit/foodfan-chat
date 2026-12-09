@@ -87,4 +87,11 @@ export class ChatController {
 
     return this.chatService.markRoomAsRead(roomId, userId);
   }
+
+  @Patch('rooms/:roomId/hide')
+  async hideConversation(@Req() req: Request, @Param('roomId') roomId: string) {
+    const userId = await this.getUserIdFromRequest(req);
+
+    return this.chatService.hideConversation(roomId, userId);
+  }
 }
