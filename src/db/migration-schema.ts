@@ -38,6 +38,7 @@ export const chatRoomMembers = pgTable(
     // 🌟 ประกาศชนิดข้อมูลเฉยๆ ห้ามใส่ .references()
     userId: uuid('user_id').notNull(),
     joinedAt: timestamp('joined_at').defaultNow().notNull(),
+    lastReadAt: timestamp('last_read_at'),
   },
   (t) => [
     unique('chat_room_members_room_user_unique').on(t.roomId, t.userId),

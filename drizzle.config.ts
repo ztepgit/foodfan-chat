@@ -1,3 +1,4 @@
+// foodfan-chat/drizzle.config.ts
 import { defineConfig } from 'drizzle-kit';
 import 'dotenv/config'; // 🌟 แก้ไข: ใช้แบบนี้แทน โค้ดจะสั้นลงและแก้ Error ESLint ได้เลย
 

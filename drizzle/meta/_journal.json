@@ -8,6 +8,13 @@
       "when": 1794127578754,
       "tag": "0000_bright_kate_bishop",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796798392078,
+      "tag": "0001_sturdy_thena",
+      "breakpoints": true
     }
   ]
 }

@@ -1,4 +1,4 @@
-// src/db/schema.ts
+//foodfan-chat/src/db/schema.ts
 import {
   pgTable,
   text,
@@ -51,6 +51,7 @@ export const chatRoomMembers = pgTable(
       .references(() => users.id, { onDelete: 'cascade' })
       .notNull(),
     joinedAt: timestamp('joined_at').defaultNow().notNull(),
+    lastReadAt: timestamp('last_read_at'),
   },
   (t) => [
     unique('chat_room_members_room_user_unique').on(t.roomId, t.userId),

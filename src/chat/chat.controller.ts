@@ -1,8 +1,11 @@
+// src/chat/chat.controller.ts
 import {
   Controller,
   Get,
   Post,
+  Patch,
   Param,
+  Query,
   Req,
   UnauthorizedException,
 } from '@nestjs/common';
@@ -40,6 +43,24 @@ export class ChatController {
     return this.chatService.getUsersForSidebar(userId);
   }
 
+  // ดึงรายการบทสนทนา DM ทั้งหมดสำหรับ Inbox
+  @Get('conversations')
+  async getConversations(
+    @Req() req: Request,
+    @Query('limit') limit?: string,
+    @Query('offset') offset?: string,
+  ) {
+    const userId = await this.getUserIdFromRequest(req);
+    const parsedLimit = limit ? Number.parseInt(limit, 10) : 50;
+    const parsedOffset = offset ? Number.parseInt(offset, 10) : 0;
+
+    return this.chatService.getConversations(
+      userId,
+      Number.isNaN(parsedLimit) ? 50 : parsedLimit,
+      Number.isNaN(parsedOffset) ? 0 : parsedOffset,
+    );
+  }
+
   // เปิดหรือสร้างห้อง DM
   @Post('dm/:targetUserId')
   async openDmRoom(
@@ -57,5 +78,13 @@ export class ChatController {
     const userId = await this.getUserIdFromRequest(req);
 
     return this.chatService.getMessages(roomId, userId);
+  }
+
+  // อัปเดตสถานะอ่านแล้วของห้อง DM
+  @Patch('rooms/:roomId/read')
+  async markRoomAsRead(@Req() req: Request, @Param('roomId') roomId: string) {
+    const userId = await this.getUserIdFromRequest(req);
+
+    return this.chatService.markRoomAsRead(roomId, userId);
   }
 }
