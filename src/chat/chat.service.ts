@@ -51,6 +51,16 @@ export class ChatService {
       throw new Error('Cannot create DM with yourself');
     }
 
+    // ตรวจสอบว่าผู้ใช้ทั้งสองบัญชียังมีอยู่ในระบบ
+    const existingUsers = await db
+      .select({ id: users.id })
+      .from(users)
+      .where(inArray(users.id, [userId1, userId2]));
+
+    if (existingUsers.length !== 2) {
+      throw new NotFoundException('User not found or account has been deleted');
+    }
+
     // หาสมาชิก 2 คนนี้ที่มีห้องร่วมกัน
     const commonRooms = await db
       .select({ roomId: chatRoomMembers.roomId })
@@ -87,9 +97,8 @@ export class ChatService {
       }
     }
 
-    // ถ้าไม่เจอห้องเลย ให้สร้างใหม่ (ใช้ Transaction ป้องกันการสร้างซ้ำพร้อมกัน)
+    // ถ้าไม่เจอห้องเลย ให้สร้างใหม่
     return await db.transaction(async (tx) => {
-      // สร้างห้อง
       const [newRoom] = await tx
         .insert(chatRooms)
         .values({
@@ -98,7 +107,6 @@ export class ChatService {
         })
         .returning();
 
-      // เพิ่มสมาชิกทั้ง 2 คน
       await tx.insert(chatRoomMembers).values([
         { roomId: newRoom.id, userId: userId1 },
         { roomId: newRoom.id, userId: userId2 },
